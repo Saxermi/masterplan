@@ -9,6 +9,7 @@ import json
 import os
 import re
 from pathlib import Path
+from datetime import date
 import sqlite3
 import tempfile
 import threading
@@ -20,6 +21,25 @@ CHECK_INTERVAL_SECONDS = 24 * 60 * 60
 MAX_ZIP_BYTES = 2_000_000_000
 MAX_SQLITE_BYTES = 4_000_000_000
 REQUIRED_TABLES = {"learningunit", "course", "unitsectionlink", "sectionpathview", "rating"}
+
+
+# ETH publishes its upcoming dates at ethz.ch/students/en/studies/academic-support/course-catalogue/publication-dates.html.
+_PUBLICATION_DATES = {
+    "2027S": date(2026, 11, 27), "2027W": date(2027, 5, 31),
+    "2028S": date(2027, 11, 26), "2028W": date(2028, 6, 5),
+    "2029S": date(2028, 12, 1),
+}
+
+
+def before_publication(term, today):
+    scheduled = _PUBLICATION_DATES.get(term)
+    if scheduled is None:
+        # Outside the announced dates, stop projecting at the start of ETH's
+        # usual publication week. Actual snapshot rows always take precedence.
+        year = int(term[:4])
+        spring = term.endswith("S")
+        scheduled = date.fromisocalendar(year - int(spring), 48 if spring else 23, 1)
+    return today < scheduled
 
 
 def db_connect(path):
@@ -214,12 +234,23 @@ class LocalCatalog:
                     filters.append("(LOWER(COALESCE(u.title,'')) LIKE ? ESCAPE '\\' OR "
                                    "LOWER(COALESCE(u.title_english,'')) LIKE ? ESCAPE '\\')")
                     values.extend([_path_like(word), _path_like(word)])
-        filters.append("NOT EXISTS (SELECT 1 FROM learningunit newer WHERE newer.number=u.number AND newer.semkez>u.semkez AND newer.semkez<=? AND SUBSTR(newer.semkez,5,1)=SUBSTR(u.semkez,5,1))")
-        values.append(max(terms))
-        where = " AND ".join(filters)
         with self.lock:
             self._ensure_indexes()
             with closing(db_connect(self.filename)) as con:
+                latest = con.execute("SELECT MAX(semkez) FROM learningunit").fetchone()[0]
+                projected = [t for t in terms if latest and t > latest and before_publication(t, date.today())]
+                exact = ",".join("?" for _ in terms)
+                if projected:
+                    # Keep the most recent historical record per season, but never
+                    # discard an exact match for the other selected semester.
+                    filters.append(f"(u.semkez IN ({exact}) OR NOT EXISTS (SELECT 1 FROM learningunit newer "
+                                   "WHERE newer.number=u.number AND newer.semkez>u.semkez AND newer.semkez<=? "
+                                   "AND SUBSTR(newer.semkez,5,1)=SUBSTR(u.semkez,5,1)))")
+                    values.extend([*terms, max(projected)])
+                else:
+                    filters.append(f"u.semkez IN ({exact})")
+                    values.extend(terms)
+                where = " AND ".join(filters)
                 rows = con.execute("SELECT u.id,u.number,u.semkez,u.title,u.title_english,u.credits,u.levels,u.language "
                                    "FROM learningunit u WHERE " + where + " ORDER BY u.semkez DESC,u.id DESC", values).fetchall()
                 grouped = {}
@@ -233,7 +264,7 @@ class LocalCatalog:
                     semesters = {}
                     for r in records:
                         semesters.setdefault(r["semkez"], r["id"])
-                    wanted = next((t for t in sorted(terms,reverse=True) if t in semesters), max(terms))
+                    wanted = next((t for t in sorted(terms,reverse=True) if t in semesters), max(projected, default=None))
                     source = wanted if wanted in semesters else max((t for t in semesters if t[-1]==wanted[-1]),default=max(semesters))
                     offering = {"unit_id": semesters[source], "source_semester": source, "proxy": source!=wanted,
                                 "seasonMismatch": source[-1]!=wanted[-1], "target_semester": wanted}
