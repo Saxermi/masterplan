@@ -13,9 +13,9 @@ class SemesterFlow(unittest.TestCase):
     def search(self,term,category='core',programme='cse'):
         return self.catalog.search('',programme,category,[],term,['2025W','2026S','2026W','2027S','2027W'],40,0,select_offering)
     def test_missing_offerings_have_historical_reference_and_season_warning(self):
-        self.assertTrue(self.search('2027W')['results'][0]['offering']['proxy'])
-        self.assertFalse(self.search('2027W')['results'][0]['offering']['seasonMismatch'])
-        self.assertTrue(self.search('2027S')['results'][0]['offering']['seasonMismatch'])
+        self.assertTrue(self.search('2099W')['results'][0]['offering']['proxy'])
+        self.assertFalse(self.search('2099W')['results'][0]['offering']['seasonMismatch'])
+        self.assertTrue(self.search('2099S')['results'][0]['offering']['seasonMismatch'])
         self.assertEqual(self.search('2026W')['results'][0]['offering']['unit_id'],111)
     def test_two_concrete_semesters_include_both_offerings(self):
         result=self.search('2026S,2026W','','all')

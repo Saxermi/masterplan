@@ -1,4 +1,5 @@
 """Offline VVZ integration tests; entirely synthetic SQLite and ZIP data."""
+from datetime import date
 import io
 import json
 from pathlib import Path
@@ -109,7 +110,7 @@ class TestVvzDump(unittest.TestCase):
         self.assertEqual(selected['results'][0]['offering']['source_semester'],'2026S')
         with self.assertRaises(ValueError):
             self.catalog.search('', 'mathematics-bsc','eligible-core',[], 'recent',window,10,0,select_offering)
-        self.assertTrue(self.catalog.search('', 'cse','core',[], '2027S',window,50,0,select_offering)['results'][0]['offering']['seasonMismatch'])
+        self.assertTrue(self.catalog.search('', 'cse','core',[], '2099S',window,50,0,select_offering)['results'][0]['offering']['seasonMismatch'])
         case=self.catalog.search('','cse','case',[],'2026W',window,20,0,select_offering)
         self.assertEqual(case['results'][0]['number'],'405-0000-00L')
 
@@ -168,6 +169,14 @@ class TestVvzDump(unittest.TestCase):
             query=fetch('/api/vvz/search?programme=cse&category=core&semester=2026W')
             self.assertEqual(query['source'],'local-dump')
             self.assertEqual(query['results'][0]['number'],'401-0000-00L')
+            route='/api/vvz/search?programme=cse&category=core&semester='
+            with patch('vvz_dump.date', wraps=date) as calendar:
+                calendar.today.return_value=date(2026,12,2)
+                self.assertEqual(fetch(route+'2027S')['total'],0)  # stale dump
+                mixed=fetch(route+'2027S,2027W')['results'][0]['offering']
+                self.assertTrue(mixed['proxy'])
+                self.assertEqual(mixed['target_semester'],'2027W')
+                self.assertFalse(fetch(route+'2026W,2027W')['results'][0]['offering']['proxy'])
             unit=fetch('/api/vvz/unit/111')
             self.assertEqual(unit['source'],'local-dump')
             self.assertEqual(unit['unit']['number'],'401-0000-00L')
