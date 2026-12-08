@@ -37,6 +37,71 @@ class TestStore(unittest.TestCase):
             self.assertEqual(store.open_folder(str(start)), str(start.resolve()))
 
 
+    def test_move_and_open_remember_the_folder_across_restarts(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            local, cloud = root / 'local', root / 'cloud'
+            preference = root / 'settings' / 'storage-location.json'
+            store = Store(local, preference=preference)
+            (local / 'grades.enc').write_bytes(b'opaque vault fixture')
+            store.move(str(cloud))
+            state = store.get()
+            state['language'] = 'en'
+            store.save(state)
+            restarted = Store(local, preference=preference)
+            self.assertEqual(restarted.folder, cloud)
+            self.assertEqual(restarted.get()['language'], 'en')
+            self.assertEqual((cloud / 'grades.enc').read_bytes(), b'opaque vault fixture')
+            self.assertFalse((cloud / preference.name).exists())
+            restarted.open_folder(str(local))
+            self.assertEqual(Store(local, preference=preference).folder, local)
+
+    def test_missing_or_invalid_saved_folder_falls_back_without_overwrite(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            local, cloud, offline = (root / x for x in ('local', 'cloud', 'offline'))
+            preference = root / 'storage-location.json'
+            store = Store(local, preference=preference)
+            store.move(str(cloud))
+            original = preference.read_bytes()
+            cloud.rename(offline)
+            fallback = Store(local, preference=preference)
+            self.assertEqual(fallback.storage_status(), {'folder': str(local), 'usingFallback': True})
+            self.assertFalse(cloud.exists())
+            self.assertEqual(preference.read_bytes(), original)
+            offline.rename(cloud)
+            self.assertEqual(Store(local, preference=preference).folder, cloud)
+            broken = cloud / 'masterplan.json'
+            for content in ('not json', '{"schema":1}', '{"schema":1,"plans":[null]}'):
+                broken.write_text(content)
+                self.assertTrue(Store(local, preference=preference).using_fallback)
+                self.assertEqual(broken.read_text(), content)
+
+    def test_bad_preference_or_failed_switch_keeps_local_store(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            local, preference = root / 'local', root / 'storage-location.json'
+            for content in ('invalid json', '[]', '{"folder":"relative"}'):
+                preference.write_text(content)
+                store = Store(local, preference=preference)
+                self.assertTrue(store.using_fallback)
+                with self.assertRaises(ValueError):
+                    store.open_folder(str(root / 'missing'))
+                self.assertEqual(preference.read_text(), content)
+                self.assertEqual(store.folder, local)
+
+    def test_explicit_launch_override_can_ignore_the_saved_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            local, override = root / 'local', root / 'override'
+            preference = root / 'storage-location.json'
+            store = Store(local, preference=preference)
+            store.move(str(root / 'cloud'))
+            original = preference.read_bytes()
+            self.assertEqual(Store(override).folder, override)
+            self.assertEqual(preference.read_bytes(), original)
+
+
 class TestCatalog(unittest.TestCase):
     def test_eligible_core_masters_only(self):
         for programme in ELIGIBLE_CORE_PROGRAMMES:
