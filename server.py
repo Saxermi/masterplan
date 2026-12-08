@@ -24,6 +24,7 @@ from vvz_dump import LocalCatalog, VvzDump, MAX_ZIP_BYTES
 BASE = Path(__file__).resolve().parent
 WEB = BASE / "web"
 DEFAULT_DATA = Path(os.environ.get("MASTERPLAN_DATA_DIR", str(BASE / "user-data"))).expanduser().resolve()
+STORAGE_PREFERENCE = BASE / "user-data" / "storage-location.json"
 MAX_BODY = 2 * 1024 * 1024
 CATALOG_BASE = "https://vvzapi.ch"
 DEGREES = {
@@ -308,11 +309,55 @@ def valid_state(x):
 
 
 class Store:
-    def __init__(self, folder=DEFAULT_DATA):
+    def __init__(self, folder=DEFAULT_DATA, *, preference=None):
         self.lock = threading.RLock()
         self.folder = Path(folder).expanduser().resolve()
+        self.preference = preference
+        self.using_fallback = False
+        if preference is not None:
+            try:
+                saved = preference.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                pass
+            except (OSError, UnicodeError):
+                self.using_fallback = True
+            else:
+                try:
+                    value = json.loads(saved)
+                    selected = value.get("folder") if isinstance(value, dict) else None
+                    if not isinstance(selected, str) or not Path(selected).is_absolute():
+                        raise ValueError("Invalid saved storage folder")
+                    target = Path(selected).resolve()
+                    self._validate_folder(target)
+                    self.folder = target
+                except (OSError, UnicodeError, ValueError, RuntimeError):
+                    # Keep the preference so a temporarily unavailable sync folder can recover.
+                    self.using_fallback = True
         self.folder.mkdir(parents=True, exist_ok=True)
         self._ensure()
+
+    @staticmethod
+    def _validate_folder(target):
+        state_file = target / "masterplan.json"
+        if not state_file.is_file():
+            raise ValueError("No valid MasterPlan data in selected folder")
+        try:
+            valid = valid_state(migrate_state(json.loads(state_file.read_text(encoding="utf-8"))))
+        except (KeyError, TypeError, AttributeError, ValueError, RecursionError, OverflowError) as exc:
+            raise ValueError("No valid MasterPlan data in selected folder") from exc
+        if not valid:
+            raise ValueError("No valid MasterPlan data in selected folder")
+
+    def _select_folder(self, target):
+        if self.preference is not None:
+            self._atomic(self.preference, {"folder": str(target)})
+        self.folder = target
+        self.using_fallback = False
+        return str(target)
+
+    def storage_status(self):
+        with self.lock:
+            return {"folder": str(self.folder), "usingFallback": self.using_fallback}
 
     def _ensure(self):
         if not (self.folder / "masterplan.json").exists():
@@ -363,23 +408,19 @@ class Store:
             target.mkdir(parents=True, exist_ok=True)
             source = self.folder
             if source == target:
-                return str(target)
+                return self._select_folder(target)
             if (target / "masterplan.json").exists():
                 raise FileExistsError("Folder already contains MasterPlan data. Open it instead of overwriting")
             for name in ("masterplan.json", "grades.enc"):
                 if (source / name).exists():
                     shutil.copy2(source / name, target / name)
-            self.folder = target
-            return str(target)
+            return self._select_folder(target)
 
     def open_folder(self, requested):
         with self.lock:
             target = Path(requested).expanduser().resolve()
-            state_file = target / "masterplan.json"
-            if not state_file.is_file() or not valid_state(migrate_state(json.loads(state_file.read_text(encoding="utf-8")))):
-                raise ValueError("No valid MasterPlan data in selected folder")
-            self.folder = target
-            return str(target)
+            self._validate_folder(target)
+            return self._select_folder(target)
 
 
 class UpstreamRateLimit:
@@ -643,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/state":
             return self.respond(200, self.server.store.get())
         if path == "/api/storage":
-            return self.respond(200, {"folder": str(self.server.store.folder)})
+            return self.respond(200, self.server.store.storage_status())
         if path == "/api/guidelines":
             path_rules = BASE / "guidelines" / "cse-guidelines.json"
             return self.respond(200, json.loads(path_rules.read_text(encoding="utf-8")))
@@ -788,12 +829,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/storage":
                 mode = body.get("mode")
                 if mode == "move":
-                    folder = self.server.store.move(body.get("folder", ""))
+                    self.server.store.move(body.get("folder", ""))
                 elif mode == "open":
-                    folder = self.server.store.open_folder(body.get("folder", ""))
+                    self.server.store.open_folder(body.get("folder", ""))
                 else:
                     raise ValueError("Select move or open")
-                return self.respond(200, {"folder": folder, "state": self.server.store.get()})
+                return self.respond(200, {**self.server.store.storage_status(), "state": self.server.store.get()})
             if path == "/api/import":
                 body = migrate_state(body)
                 if not valid_state(body):
@@ -825,7 +866,9 @@ def main():
         bound_host = "127.0.0.1"
         server = ThreadingHTTPServer((bound_host, args.port), Handler)
         print("127.0.0.2 unavailable on this OS; using 127.0.0.1 instead.", flush=True)
-    server.store = Store()
+    # An explicit launch override is independent of the locally remembered choice.
+    preference = STORAGE_PREFERENCE if not os.environ.get("MASTERPLAN_DATA_DIR") else None
+    server.store = Store(DEFAULT_DATA, preference=preference)
     # The catalogue lives OUTSIDE the personal sync folder, so it can be
     # re-downloaded and is never backed up with private plans or grades.
     cache_root = Path(os.environ.get("MASTERPLAN_CACHE_DIR", str(BASE / ".cache" / "vvz"))).expanduser().resolve()

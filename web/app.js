@@ -56,6 +56,7 @@ function beginMeetingSync(){if(meetingTimer)clearInterval(meetingTimer);meetingT
 let guidelines = null;
 let comparisonView = 'plans', comparison = {leftPlan:null,leftSemester:null,rightPlan:null,rightSemester:null};
 let dumpStatus = null, dumpStatusTimer = null;
+let storageStatus = null;
 let state, page = 'dashboard', results = [], searchParams = {q:'',programme:'cse',category:'core',semester:recentTerms()[2]}, searchState = '', gradesCache = null, gradesPassword = null;
 
 async function request(url, method='GET', data=null) {
@@ -146,7 +147,8 @@ function render() {
   $('#nav').innerHTML=navItems.map(([key,icon,de,en])=>`<button class="nav-item ${key===page?'active':''}" data-nav="${key}"><span>${icon}</span><span>${escape(tr(de,en))}</span></button>`).join('');
   $('#top-title').textContent=page==='course-details'?tr('Moduldetails','Course details'):(navItems.find(x=>x[0]===page)||navItems[0])[state.language==='en'?3:2];
   const renderers = {dashboard:dashboard,schedule:schedule,semesters:semesters,plans:plans,catalog:catalog,requirements:requirements,grades:grades,simulation:grades,settings:settings,'course-details':courseDetails};
-  $('#app').innerHTML=(renderers[page]||dashboard)();
+  const storageWarning=storageStatus?.usingFallback?`<p class="note" role="alert" id="storage-fallback">${tr('Der gespeicherte Datenordner ist nicht verfügbar. Du bearbeitest die lokale Kopie; Änderungen dort werden nicht mit dem gespeicherten Ordner zusammengeführt.','The saved data folder is unavailable. You are using the local copy; edits here will not merge into the saved folder.')}</p>`:'';
+  $('#app').innerHTML=storageWarning+(renderers[page]||dashboard)();
 
   const nextNotes=$('#module-notes-form');if(notesDraft&&nextNotes?.dataset.key===notesDraft.key)nextNotes.elements.notes.value=notesDraft.value;
   const nextEventForm=$('#event-form');if(eventDraft&&nextEventForm&&eventDraft.plan===nextEventForm.dataset.planId&&eventDraft.term===nextEventForm.dataset.term&&[...nextEventForm.elements.namedItem('course').options].some(o=>o.value===eventDraft.values.course)){for(const [key,value] of Object.entries(eventDraft.values)){const field=nextEventForm.elements.namedItem(key);if(field)field.value=value;}const selected=plan().courses.find(c=>c.id===eventDraft.values.course);if(selected)$('#manual-vvz-link').innerHTML=courseLinks(selected);}
@@ -731,7 +733,7 @@ async function executeAction(action,element) {
   if(action==='add-event'){changePage('schedule');return;}
   if(action==='edit-events')return editEvents(course,p.id);
   if(action==='check-dump'){try{dumpStatus=await request('/api/vvz/dump/check','POST',{});render();refreshDumpStatus();notify(tr('VVZ-Abgleich gestartet.','VVZ sync started.'));}catch(e){notify(e.message);}return;}
-  if(action==='move-folder'||action==='open-folder'){const folder=prompt(tr('Absoluter lokaler Ordnerpfad (kann im Cloud-Sync-Ordner liegen)','Absolute local folder path (may reside in cloud-synced folder)'),$('#folder-label')?.textContent||'');if(!folder)return;try{const x=await request('/api/storage','POST',{mode:action==='move-folder'?'move':'open',folder});state=x.state;notify(tr('Datenordner aktualisiert.','Data folder updated.'));render();loadFolder();}catch(e){notify(e.message);}return;}
+  if(action==='move-folder'||action==='open-folder'){const folder=prompt(tr('Absoluter lokaler Ordnerpfad (kann im Cloud-Sync-Ordner liegen)','Absolute local folder path (may reside in cloud-synced folder)'),$('#folder-label')?.textContent||'');if(!folder)return;try{const x=await request('/api/storage','POST',{mode:action==='move-folder'?'move':'open',folder});state=x.state;storageStatus=x;notify(tr('Datenordner aktualisiert.','Data folder updated.'));render();loadFolder();}catch(e){notify(e.message);}return;}
   if(action==='export-data'){const b=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download='masterplan-export.json';a.click();URL.revokeObjectURL(url);return;}
   if(action==='lock-grades'){gradeDraft=null;gradesCache=null;gradesPassword=null;simulationInputDrafts.clear();simulationCourseQuery='';simulationCourseFilter='all';gradeSavedSnapshot=null;return render();}
   if(['grade-add','grade-edit','grade-delete','grade-draft-cancel','grade-part-add','grade-part-remove','simulation-edit','simulation-duplicate','simulation-delete'].includes(action))return privateAction(action,element);
@@ -753,7 +755,7 @@ async function refreshDumpStatus(){
     if(dumpStatus.checking&&page==='settings')dumpStatusTimer=setTimeout(refreshDumpStatus,3500);
   }catch(e){const el=$('#dump-status');if(el)el.textContent=e.message;}
 }
-async function loadFolder(){try{const x=await request('/api/storage');const e=$('#folder-label');if(e)e.textContent=x.folder;}catch(e){notify(e.message);}}
+async function loadFolder(){try{const x=await request('/api/storage');storageStatus=x;const e=$('#folder-label');if(e)e.textContent=x.folder;}catch(e){notify(e.message);}}
 function base64(bytes){let b='';for(const x of bytes)b+=String.fromCharCode(x);return btoa(b);}
 function unbase64(x){return Uint8Array.from(atob(x),x=>x.charCodeAt(0));}
 async function gradeKey(password,salt){const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
@@ -862,7 +864,7 @@ async function exchangeAction(action,element){
 $('#lang-toggle').addEventListener('click',()=>save(s=>s.language=s.language==='de'?'en':'de'));
 $('#theme-toggle').addEventListener('click',()=>save(s=>s.theme=s.theme==='light'?'dark':'light'));
 $('#menu-toggle').addEventListener('click',()=>$('#sidebar').classList.toggle('open'));
-(async()=>{try{state=await request('/api/state');guidelines=await request('/api/guidelines').catch(()=>null);render();updateStatus(tr('Lokal gespeichert','Saved locally'));if(page==='settings'){loadFolder();refreshDumpStatus();}}catch(e){$('#app').innerHTML=`<div class="card">${escape(e.message)}</div>`;}})();
+(async()=>{try{state=await request('/api/state');[guidelines,storageStatus]=await Promise.all([request('/api/guidelines').catch(()=>null),request('/api/storage').catch(()=>null)]);render();updateStatus(tr('Lokal gespeichert','Saved locally'));if(page==='settings'){loadFolder();refreshDumpStatus();}}catch(e){$('#app').innerHTML=`<div class="card">${escape(e.message)}</div>`;}})();
 
 addEventListener('input',event=>{if(event.target.form?.id==='assign-course-form'&&event.target.name==='filter')refreshAssignmentChoices();});
 let draggedAllocation=null;
