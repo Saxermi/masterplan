@@ -3,6 +3,7 @@ import shutil
 import tempfile
 import threading
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from http.server import ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
 from browser_allocations import ROOT
@@ -41,10 +42,34 @@ def main():
                 page.once('dialog',lambda dialog:dialog.accept());page.locator('[data-action="remove-semester"][data-plan-id="actual"][data-sem="2027S"]').click()
                 page.wait_for_function("async()=>((await (await fetch('/api/state')).json()).actualPlan.courses.length===0)");assert len(http.store.get()['interests'])==1
                 page.locator('[data-nav="catalog"]').click();assert page.locator('#search-form [name="semester"] option[value="recent"]').count()==0
-                page.locator('#search-form [name="semester"]').select_option('2026W');page.locator('#search-form [name="semester2"]').select_option('2026S');page.locator('#search-form button[type="submit"]').click();page.wait_for_selector('[data-action="shortlist-result"]')
+                search=page.locator('#search-form')
+                search.locator('[name="semester"]').select_option('2026W')
+                search.locator('[name="semester2"]').select_option('2026S')
+                assert search.locator('button:not([type="button"])').count()==1
+                search.locator('[name="programme"]').select_option('physics-msc')
+                search.locator('[name="category"]').select_option('core')
+                search.locator('[name="q"]').fill('Physics')
+                with page.expect_request(lambda r: '/api/vvz/search?' in r.url) as submitted:
+                    search.locator('[name="q"]').press('Enter')
+                query=parse_qs(urlsplit(submitted.value.url).query)
+                assert query['programme']==['physics-msc'] and query['category']==['core']
+                assert query['semester']==['2026W,2026S'] and query['q']==['Physics']
+                page.get_by_text('Physics Methods',exact=True).wait_for()
+                lookup=page.locator('.course-card').filter(has_text='Physics Methods').get_by_role('link',name='Find in ETH catalogue').get_attribute('href')
+                assert parse_qs(urlsplit(lookup).query)=={
+                    'search':['on'],'lerneinheitscode':['402-0000-00L'],'semkez':['2026S'],'lang':['en']}
+                search.locator('[data-action="browse-eligible-core"]').click()
+                assert search.locator('[name="category"]').input_value()=='eligible-core'
+                assert page.get_by_text('Physics Methods',exact=True).count()==0
+                search.locator('[name="category"]').select_option('core')
+                assert search.locator('[name="category"]').input_value()=='core'
+                assert search.locator('[name="programme"]').input_value()=='cse'
+                search.locator('[name="q"]').fill('CSE Calculation')
+                search.locator('button[type="submit"]').click()
+                page.wait_for_selector('[data-action="shortlist-result"]')
                 page.locator('[data-action="shortlist-assign"]').first.click();page.wait_for_selector('#assign-course-form');assert page.locator('#assign-course-form [name="semester"]').input_value()=='2026W'
                 assert not errors,errors
-                print('SEMESTER FLOW PASSED: empty scenario, inline assignment, historical-term warnings, VVZ/manual time, editable plan/category, semester removal and two-term search')
+                print('SEMESTER FLOW PASSED: empty scenario, inline assignment, historical-term warnings, VVZ/manual time, editable plan/category, semester removal and two-term search (click and Enter), VVZ fallback and preset reset')
                 b.close()
         finally:http.shutdown();http.server_close();thread.join(timeout=2)
 

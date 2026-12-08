@@ -28,9 +28,25 @@ const actual = () => state.actualPlan;
 const editPlan = (s,key) => key==='actual' ? s.actualPlan : s.plans.find(p=>p.id===key);
 const classify = c => c.role === 'extra' ? 'orange' : c.role === 'requirement' ? 'gray' : '';
 const credited = c => MasterPlanRules.credited(c);
-const officialVvzUrl = c => c.unitId && /^\d{4}[SW]$/.test(c.sourceSemester||c.semester||'') ? `https://www.vvz.ethz.ch/Vorlesungsverzeichnis/lerneinheit.view?lerneinheitId=${encodeURIComponent(c.unitId)}&semkez=${encodeURIComponent(c.sourceSemester||c.semester)}&lang=${state.language}` : c.number && /^[A-Za-z0-9-]{5,35}$/.test(c.number) ? `https://www.vvz.ethz.ch/Vorlesungsverzeichnis/sucheLehrangebot.view?lerneinheitscode=${encodeURIComponent(c.number)}&semkez=${encodeURIComponent(c.semester||recentTerms()[2])}&lang=${state.language}` : null;
-const reviewUrl = c => c.reviewAvailable && /^[A-Za-z0-9-]{5,35}$/.test(c.number||'') ? `https://coursereview.ch/course/${encodeURIComponent(c.number)}` : null;
-function courseLinks(c){const links=[];const vvz=officialVvzUrl(c)||`https://www.vvz.ethz.ch/Vorlesungsverzeichnis/sucheLehrangebotPre.view?semkez=${encodeURIComponent(c.semester||recentTerms()[2])}&lang=${state.language}`;if(vvz)links.push(`<a href="${attrs(vvz)}" target="_blank" rel="noopener noreferrer">${tr('ETH-Vorlesungsverzeichnis','ETH course catalogue')} ↗</a>`);const rev=reviewUrl(c);if(rev)links.push(`<a href="${attrs(rev)}" target="_blank" rel="noopener noreferrer">CourseReview ↗</a>`);return links.length?`<div class="course-links">${links.join(' ')}</div>`:'';}
+const vvzBase = 'https://www.vvz.ethz.ch/Vorlesungsverzeichnis/';
+function vvzHref(path,params){return vvzBase+path+'?'+new URLSearchParams({...params,lang:state.language});}
+function courseLinks(c){
+  const links=[];
+  const source=c.sourceSemester||c.semester;
+  const term=/^\d{4}[SW]$/.test(source||'')?source:recentTerms()[2];
+  const detail=/^\d+$/.test(String(c.unitId||''))&&source===term
+    ?vvzHref('lerneinheit.view',{ansicht:'LEHRVERANSTALTUNGEN',lerneinheitId:c.unitId,semkez:term}):null;
+  const lookup=/^[0-9]{3}-[0-9]{4}-[0-9]{2}[A-Z]$/i.test(c.number||'')
+    ?vvzHref('sucheLehrangebot.view',{search:'on',lerneinheitscode:c.number,semkez:term})
+    :vvzHref('sucheLehrangebotPre.view',{semkez:term});
+  const link=(url,label)=>`<a href="${attrs(url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`;
+  if(detail)links.push(link(detail,tr('ETH-Vorlesungsverzeichnis','ETH course catalogue')));
+  // Mirror unit IDs can outlive an official listing; offer a search by stable course number.
+  links.push(link(lookup,detail?tr('Im VVZ suchen','Find in ETH catalogue'):tr('ETH-Vorlesungsverzeichnis','ETH course catalogue')));
+  const review=c.reviewAvailable&&/^[A-Za-z0-9-]{5,35}$/.test(c.number||'')?`https://coursereview.ch/course/${encodeURIComponent(c.number)}`:null;
+  if(review)links.push(link(review,'CourseReview'));
+  return `<div class="course-links">${links.join(' ')}</div>`;
+}
 const meetingData = new Map();
 let meetingTimer=null;
 function offeringFor(semesters,target){return MasterPlanRules.resolveOffering({offerings:semesters},target);}
@@ -74,6 +90,9 @@ function save(mutator) {
   saveQueue=saveQueue.then(operation,operation);
   return saveQueue;
 }
+function clearCatalogResults() {
+  ++searchGeneration;results=[];searchState='';catalogOffset=0;catalogTotal=0;
+}
 async function runCatalogSearch(offset=0) {
   const generation=++searchGeneration;
   catalogOffset=offset;catalogTotal=0;results=[];
@@ -97,7 +116,7 @@ async function runCatalogSearch(offset=0) {
 function updateStatus(msg) {$('#save-status').textContent=msg;}
 function changePage(next) {page=next;gradeDraft=null;if(!['grades','simulation'].includes(next)){gradesCache=null;gradesPassword=null;simulationInputDrafts.clear();simulationCourseQuery='';simulationCourseFilter='all';gradeSavedSnapshot=null;if(exchangeMode==='statistics'){exchangeDraft=null;exchangeSource='';}}$('#sidebar').classList.remove('open');render();if(next==='settings'){loadFolder();refreshDumpStatus();}}
 function pill(text,type='') {return `<span class="pill ${type}">${escape(text)}</span>`;}
-function button(text,action,extra='',cls='smallbtn'){return `<button class="${cls}" data-action="${action}" ${extra}>${text}</button>`;}
+function button(text,action,extra='',cls='smallbtn'){return `<button type="button" class="${cls}" data-action="${action}" ${extra}>${text}</button>`;}
 function pageHeader(title,desc,action='') {return `<div class="row between wrap" style="margin-bottom:22px"><div><h1 class="page-title">${title}</h1><p class="subtitle" style="margin-bottom:0">${desc}</p></div>${action}</div>`;}
 let calendarSelection=null,calendarGesture=null,scheduleChosenCourse=null,calendarIgnoreClickUntil=0;
 let detailCourse=null,detailsBack='catalog';const unitDetailsCache=new Map();
@@ -165,6 +184,7 @@ function requirementCard(r) {
   const progress=r.target?Math.min(100,100*r.completed/r.target):(r.done?100:0);
   const value=r.key==='scientific'?`${r.details.count}/1`: `${formatNum(r.completed)} / ${r.target}`;
   const details=r.key==='core'&&['252-0535-00L','263-5210-00L'].every(n=>r.details.numbers?.includes(n))?tr('AML und PAI dürfen nicht beide als Core Course zählen.','AML and PAI cannot both count as core courses.'):r.key==='spec'?`${r.details.lectures}/${r.rule.minLectures} ${tr('Vorlesungen','lectures')} · ${r.details.seminars}/${r.rule.minSeminars} Seminar`:
+    r.key==='project'?tr('Eine Arbeit ist Pflicht. Weitere zählen als Electives.','One project is required. Additional projects count as electives.'):
     r.key==='case'?`${r.courses}/${r.rule.minCourses} ${tr('Teilnahmen','sessions')}`:
     ['core','elective'].includes(r.key)?`${r.courses}/${r.rule.minCourses} ${r.rule.maxCourses===r.rule.minCourses?tr('Kurse (genau)','courses (exactly)'):tr('Kurse (mind.)','courses (min.)')}`:'';
   return `<div class="card compact" data-requirement="${attrs(r.key)}" data-potential="${r.potential}" data-done="${r.done}"><div class="row between"><strong class="small">${escape(r.label)}</strong>${pill(r.done?tr('Erfüllt','Completed'):r.potential?tr('Geplant','Planned'):tr('Offen','Open'),r.done?'green':r.potential?'':'orange')}</div>
@@ -676,8 +696,13 @@ async function executeAction(action,element) {
   }
   if(action==='catalog-prev')return runCatalogSearch(Math.max(0,catalogOffset-40));
   if(action==='catalog-next')return runCatalogSearch(catalogOffset+40);
-  if(action==='browse-rw'){searchParams={...searchParams,programme:'cse-bsc',category:'requirement'};changePage('catalog');return;}
-  if(action==='browse-eligible-core') {searchParams={...searchParams,programme:'eligible-core-all',category:'eligible-core'};changePage('catalog');return;}
+  if(action==='browse-rw'||action==='browse-eligible-core') {
+    clearCatalogResults();
+    const form=element.closest('#search-form');
+    const preset=action==='browse-rw'?{programme:'cse-bsc',category:'requirement'}:{programme:'eligible-core-all',category:'eligible-core'};
+    searchParams={...searchParams,...(form?{q:formVal(form,'q')}:{}),...preset};
+    changePage('catalog');return;
+  }
   if(action==='shortlist-result'||action==='shortlist-extra'){const c=results.find(x=>x.number===element.dataset.number);if(!c)return;const name=state.language==='en'?(c.title_english||c.title):(c.title||c.title_english);const o=c.offering||{};return save(s=>{if(s.interests.some(x=>x.number===c.number))return;s.interests.push({id:id(),number:c.number,title:name||c.number,ects:safe(c.credits),suggestedRole:action==='shortlist-extra'?'extra':searchParams.category==='requirement'?'requirement':searchParams.category==='core'?'core':searchParams.category==='specialisation'?(/\bseminar\b/i.test(`${c.title||''} ${c.title_english||''}`)?'specialisation-seminar':'specialisation'):searchParams.category==='case'?'case':searchParams.category==='project'?'project':searchParams.category==='sip'?'sip':searchParams.category==='thesis'?'thesis':searchParams.category==='scientific'?'scientific':'elective',offerings:c.semesters||{},unitId:o.unit_id||null,sourceSemester:o.source_semester||null,reviewAvailable:c.rating!=null&&Number(c.rating)>0});});}
   if(action==='manual-interest'){const title=prompt(tr('Modultitel','Course title'));if(!title?.trim())return;const number=prompt(tr('Kursnummer (optional)','Course number (optional)'),'')||'';return save(s=>s.interests.push({id:id(),number,title:title.trim(),ects:0,suggestedRole:'extra',offerings:{}}));}
   if(action==='remove-interest')return save(s=>{s.interests=s.interests.filter(x=>x.id!==cid);});
@@ -742,11 +767,14 @@ addEventListener('change',async event=>{const e=event.target;
   if(e.form?.id==='assign-course-form'){if(e.name==='interest'){if(e.checked)selectedInterests.add(e.value);else selectedInterests.delete(e.value);}refreshAssignmentChoices();return;}
   if(e.form?.id==='event-form'&&e.name==='course'){const course=plan().courses.find(c=>c.id===e.value);$('#manual-vvz-link').innerHTML=course?courseLinks(course):'';return;}
   if(e.form?.id==='search-form') {
-    ++searchGeneration;results=[];searchState='';catalogOffset=0;catalogTotal=0;
+    clearCatalogResults();
     const form=e.form,cat=form.elements.namedItem('category'),prog=form.elements.namedItem('programme');
-    if(cat.value==='eligible-core'&&!eligibleCoreSelection(prog.value))prog.value='eligible-core-all';
+    if(e.name==='category'&&cat.value!=='eligible-core'&&prog.value==='eligible-core-all')prog.value='cse';
     if(prog.value==='eligible-core-all')cat.value='eligible-core';
-    if(cat.value!=='eligible-core'&&prog.value==='eligible-core-all')prog.value='cse';
+    else if(cat.value==='eligible-core'&&!eligibleCoreSelection(prog.value)) {
+      if(e.name==='programme')cat.value='';
+      else prog.value='eligible-core-all';
+    }
     searchParams={q:formVal(form,'q'),programme:prog.value,category:cat.value,semester:[formVal(form,'semester'),formVal(form,'semester2')].filter((v,i,a)=>v&&a.indexOf(v)===i).join(',')};
     if(e.name!=='q')render();return;
   }
