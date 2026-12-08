@@ -64,6 +64,12 @@ def main():
                 s=baseline();s['actualPlan']['courses'].append(course('elective',40));load(s)
                 check('total',True);assert 'meets the checked requirements' in page.locator('#allocation-audit').inner_text()
                 assert page.locator('[data-audit-code="transcript-limit"]').count()==1
+                # A completed project satisfies the required slot; the planned surplus is an elective.
+                s=baseline();s['actualPlan']['courses'].append(course('project',8,status='completed',semester='2027S'))
+                load(s);check('project',True)
+                assert page.locator('[data-requirement="project"]').first.get_attribute('data-done')=='true'
+                assert '52 ECTS incl. plan' in page.locator('[data-requirement="elective"]').first.inner_text()
+                assert page.locator('[data-audit-code="maxCourses"]').count()==0
                 # Extra seminar cannot replace a missing lecture.
                 s=baseline();next(c for c in s['actualPlan']['courses'] if c.get('subtype')=='lecture')['subtype']='seminar'
                 load(s);check('spec',False)

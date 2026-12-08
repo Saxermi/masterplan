@@ -42,7 +42,8 @@
       "minEcts": 8,
       "minCourses": 1,
       "maxCourses": 1,
-      "courseEcts": 8
+      "courseEcts": 8,
+      "notice": "One project fills the required slot. Additional 8-credit semester projects count as electives."
     },
     {
       "id": "sip",

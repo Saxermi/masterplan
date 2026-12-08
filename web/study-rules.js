@@ -77,11 +77,21 @@
     for(const group of allocations.values())if(group.length>1)
       issue('duplicate-credit','total','The same module is allocated more than once; its credits count once.','error',group.map(c=>c.id));
     const sum=xs=>xs.reduce((total,c)=>total+c.ects,0);
+    const projectRule=limits.find(rule=>rule.id==='project');
+    const isStandardProject=c=>projectRule.courseEcts==null||Math.abs(c.ects-projectRule.courseEcts)<1e-8;
+    const projects=unique.filter(c=>c.role==='project');
+    // A completed, valid project takes the required slot before planned projects.
+    const requiredProject=projects.find(c=>isStandardProject(c)&&c.status==='completed')||
+      projects.find(isStandardProject)||projects[0];
+    const extraProjects=new Set(projects.filter(c=>c!==requiredProject&&isStandardProject(c)));
+    const invalidExtraProjects=new Set(projects.filter(c=>c!==requiredProject&&!isStandardProject(c)));
     const rows=limits.map(rule=>{
       const key=rule.id;
       const select=kind=>{
         const active=unique.filter(c=>kind!=='completed'||c.status==='completed');
-        let selected=key==='total'?active:key==='main'?active.filter(c=>['core','specialisation','elective'].includes(c.role)):
+        let selected=key==='total'?active.filter(c=>!invalidExtraProjects.has(c)):key==='main'?active.filter(c=>['core','specialisation','elective'].includes(c.role)||extraProjects.has(c)):
+          key==='elective'?active.filter(c=>c.role==='elective'||extraProjects.has(c)):
+          key==='project'?active.filter(c=>c===requiredProject):
           active.filter(c=>c.role===(key==='spec'?'specialisation':key));
         if(key==='scientific')selected=courses.filter(c=>c.role==='scientific'&&c.status==='completed'&&c.creditApproved!==false);
         const metrics={ects:key==='scientific'?0:sum(selected),count:selected.length,
@@ -95,7 +105,8 @@
           if(rule[min]!=null&&metrics[metric]<rule[min])reasons.push(min);
           if(rule[max]!=null&&metrics[metric]>rule[max])reasons.push(max);
         }
-        if(rule.courseEcts!=null&&selected.some(c=>Math.abs(c.ects-rule.courseEcts)>1e-8))reasons.push('courseEcts');
+        if(rule.courseEcts!=null&&(selected.some(c=>Math.abs(c.ects-rule.courseEcts)>1e-8)||
+          (key==='project'&&active.some(c=>invalidExtraProjects.has(c)))))reasons.push('courseEcts');
         if(key==='core')for(const exclusion of rules.coreExclusions||[{numbers:['252-0535-00L','263-5210-00L'],maxCoreCreditsCourses:1}]) {
           if(metrics.numbers.filter(n=>exclusion.numbers.includes(n)).length>(exclusion.maxCoreCreditsCourses??1))reasons.push('core-exclusion');
         }
@@ -123,7 +134,7 @@
     const structural=issues.some(i=>['duplicate-credit','invalid-course','bachelor-reuse','admission-reuse'].includes(i.code));
     const plannedValid=rows.every(r=>r.potential)&&!structural&&admission.done===needs.length;
     const completedValid=rows.every(r=>r.done)&&!structural&&admission.done===needs.length;
-    return {rows,issues,admission,plannedValid,completedValid,courses,credited:unique};
+    return {rows,issues,admission,plannedValid,completedValid,courses,credited:unique.filter(c=>!invalidExtraProjects.has(c))};
   }
 
   function gradingMode(c){c=c||{};return c.gradingMode||(Array.isArray(c.parts)&&c.parts.some(p=>typeof p.value==='number'||typeof p.estimate==='number')?'numeric':null)||(['case','scientific'].includes(c.role||c.category)||(c.role||c.category)==='specialisation'&&specialisationSubtype(c)==='seminar'?'pass-fail':'numeric');}

@@ -106,9 +106,29 @@ test('case-study entries with 1 and 5 credits cannot mimic two real three-credit
   const p=fixture();const cases=p.courses.filter(c=>c.role==='case');cases[0].ects=1;cases[1].ects=5;
   assert.equal(row(audit(p),'case').potential,false);
 });
-test('additional semester projects need elective allocation',()=>{
-  const p=fixture();const extra=course('project',8);p.courses.push(extra);assert.equal(row(audit(p),'project').potential,false);
-  extra.role='elective';assert.equal(row(audit(p),'project').potential,true);assert.equal(audit(p).plannedValid,true);
+test('one semester project fills the requirement and another counts once as an elective',()=>{
+  const p=fixture(),required=p.courses.find(c=>c.role==='project'),extra=course('project',8,{status:'completed'});
+  p.courses.push(extra);
+  const a=audit(p),project=row(a,'project'),elective=row(a,'elective');
+  assert.equal(project.potential,true);
+  assert.equal(project.done,true);
+  assert.deepEqual(project.details.courseIds,[extra.id]);
+  assert.ok(elective.details.courseIds.includes(required.id));
+  assert.equal(elective.planned,52);
+  assert.equal(elective.completed,0);
+  assert.equal(row(a,'main').planned,82);
+  assert.equal(row(a,'total').planned,128);
+  assert.ok(!a.issues.some(i=>i.code==='maxCourses'&&i.key==='project'));
+  assert.equal(required.role,'project');
+});
+test('a duplicate or malformed semester project cannot earn extra elective credit',()=>{
+  const p=fixture(),required=p.courses.find(c=>c.role==='project');
+  p.courses.push({...required,id:'duplicate-project'},course('project',2));
+  const a=audit(p);
+  assert.ok(codes(a).includes('duplicate-credit'));
+  assert.ok(a.issues.some(i=>i.key==='project'&&i.code==='courseEcts'));
+  assert.equal(row(a,'elective').planned,44);
+  assert.equal(row(a,'total').planned,120);
 });
 test('history supplies completed status without overriding scenario category or exclusion',()=>{
   const p=fixture();const c=p.courses[0];const history=[{...c,role:'elective',status:'completed'}];
