@@ -281,7 +281,7 @@ function semesterComparison() {
 }
 function plans() {
   const options=allPlans();
-  return `${pageHeader(tr('Szenarien vergleichen','Compare scenarios'),tr('Szenarien sind hypothetisch. Dein tatsächlicher Studienverlauf bleibt separat.','Scenarios are hypothetical. Your actual record remains separate.'),button('+ '+tr('Neues Szenario','New scenario'),'new-plan','','button'))}
+  return `${pageHeader(tr('Szenarien vergleichen','Compare scenarios'),tr('Szenarien sind hypothetisch. Dein tatsächlicher Studienverlauf bleibt separat.','Scenarios are hypothetical. Your actual record remains separate.'),scenarioActions())}
     <div class="row between card" style="margin-bottom:18px"><div><strong>${tr('Tatsächliches Studium','Actual studies')}</strong><p class="small muted">${tr('Unabhängig von den Szenarien','Independent of scenarios')}</p></div>${button(tr('Realen Verlauf öffnen','Open actual plan'),'edit-actual')}</div>
     <div class="grid columns-2">${state.plans.map(x=>{const s=planSummary(x);return `<div class="card"><div class="label">${tr('Szenario / Was wäre wenn?','Scenario / what if?')}</div><h2 style="font-size:19px;margin:10px 0">${escape(x.name)}</h2>
       <p class="small muted">${escape(x.specialisation||'–')}</p><div class="actions">${pill(`${formatNum(s.ects)} ECTS`)}${pill(`${s.open} ${tr('offen','open')}`)}</div>
@@ -343,6 +343,9 @@ function assignmentForm(p=plan()) {const ctx=assignmentContext?.page===page?assi
       <div class="actions">${button(tr('Sichtbare auswählen','Select visible'),'select-visible')}${button(tr('Auswahl löschen','Clear selection'),'clear-selection')}<span id="assignment-count" role="status"></span></div>
       <div id="assignment-choices" class="assignment-choices"></div><div class="actions">${button(tr('Ausgewählte zuweisen','Assign selected'),'assign-interest','','button')}${button(tr('Modulkatalog','Catalogue'),'go-catalog')}${button(tr('Eigenen Kurs erfassen','Add a custom course'),'manual-course')}</div></form>`;}
 
+function scenarioActions(){
+  return `<div class="actions">${button(tr('Leer starten','Start empty'),'new-plan')}${button(tr('Tatsächlichen Studienplan kopieren','Copy actual study plan'),'copy-actual','','button')}</div>`;
+}
 function semesters() {
   const p=plan(),interests=state.interests||[];
   return `${pageHeader(tr('Semesterplanung','Semester planning'),tr('Zuerst den echten Studienverlauf pflegen; darunter sind unabhängige Spezialisierungsszenarien.','Maintain your actual record first; below are independent specialisation scenarios.'),button(tr('Semester vergleichen','Compare semesters'),'go-semester-compare'))}
@@ -351,7 +354,7 @@ function semesters() {
     <div class="card"><div class="row between wrap"><div><h2 class="section-title">${tr('Aus Merkliste einem Semester zuweisen','Assign shortlisted course to a semester')}</h2><p class="small muted">${tr('Katalog → zuerst interessante Module merken; hier daraus auswählen.','Catalogue → shortlist interesting courses first; select them here.')}</p></div>${button(tr('Modulkatalog öffnen','Open catalogue'),'go-catalog')}</div>
     ${assignmentForm(p)}${allocationEditor()}${moduleEditor()}
       <p class="hint">${tr('Für ein Seminar die Kategorie «Spezialisierungsseminar» wählen. Seine ECTS zählen zur Spezialisierung; es ersetzt keine der vier Vorlesungen.','Choose Specialisation seminar for a seminar. Its credits count towards the specialisation; it does not replace any of the four lectures.')}</p></div>
-    <div class="card spaced"><div class="row between wrap"><div><h2 class="section-title">${tr('Szenarien / alternative Spezialisierungen','Scenarios / alternative specialisations')}</h2><p class="small muted">${tr('Diese Semester sind hypothetisch und ändern deinen tatsächlichen Verlauf nicht.','These semesters are hypothetical and do not change the actual study record.')}</p></div>${button('+ '+tr('Neues Szenario','New scenario'),'new-plan')}</div>
+    <div class="card spaced"><div class="row between wrap"><div><h2 class="section-title">${tr('Szenarien / alternative Spezialisierungen','Scenarios / alternative specialisations')}</h2><p class="small muted">${tr('Diese Semester sind hypothetisch und ändern deinen tatsächlichen Verlauf nicht.','These semesters are hypothetical and do not change the actual study record.')}</p></div>${scenarioActions()}</div>
       <div class="scenario-tiles">${state.plans.map(x=>`<div class="scenario-tile ${state.activePlan===x.id?'selected':''}"><strong>${escape(x.name)}</strong><div class="small muted">${escape(x.specialisation||'–')}</div>${button(tr('Bearbeiten','Edit'),'edit-scenario',`data-id="${attrs(x.id)}"`)}</div>`).join('')}</div>
       ${p.id!=='actual'?`<div class="line"></div><div class="row between wrap"><div><h3>${escape(p.name)}</h3><p class="small muted">${tr('Separates Planszenario','Separate planning scenario')} · ${escape(p.specialisation||'')}</p></div>${button('+ '+tr('Semester','Semester'),'add-semester',`data-plan-id="${attrs(p.id)}"`)}</div>
        <div class="field" style="max-width:310px;margin-bottom:14px"><label>${tr('Spezialisierung des Szenarios','Scenario specialisation')}</label><select id="scenario-specialisation"><option value="">${tr('Noch keine','None yet')}</option>${specialisations.map(x=>`<option ${p.specialisation===x?'selected':''}>${escape(x)}</option>`).join('')}</select></div>
@@ -719,6 +722,28 @@ async function executeAction(action,element) {
   if(action==='go-semester-compare'){comparisonView='semesters';return changePage('plans');}
   if(action==='compare-view'){comparisonView=element.dataset.view==='semesters'?'semesters':'plans';return render();}
   if(action?.startsWith('go-'))return changePage(action.slice(3));
+  if(action==='copy-actual'){
+    const name=prompt(tr('Name des neuen Szenarios. Bestehende Pläne bleiben unverändert.','Name your new scenario. Existing plans stay unchanged.'),tr('Kopie meines Studiums','Copy of my studies'));
+    if(!name?.trim())return;
+    if(await save(s=>{
+      const courses=MasterPlanRules.allCourses(s.actualPlan,s.history);
+      Object.assign(s,MasterPlanExchange.copyActual(s,name.trim(),courses,id));
+    })){
+      changePage('semesters');
+      $('#scenario-specialisation')?.scrollIntoView({block:'center'});
+    }
+    return;
+  }
+  if(action==='preview-study-plan'){
+    if(page!=='plans'&&scenarioHasUnsavedChanges()){notify(tr('Zuerst Szenarien speichern.','Save scenarios before leaving.'));return;}
+    if(studyPlanSource&&studyPlanSource!==exchangeSource&&!confirm(tr('Bisherige Importvorschau ersetzen?','Replace the previous import preview?')))return;
+    studyPlanSource=exchangeSource;
+    studyPlanDraft=null;
+    changePage('plans');
+    $('#study-plan-transfer').scrollIntoView({block:'center'});
+    $('#study-plan-import-form').requestSubmit();
+    return;
+  }
   if(action==='new-plan'){const name=prompt(tr('Name des neuen Plans','New plan name'),tr('Neuer Studienplan','New study plan'));if(!name?.trim())return;return save(s=>{const newId=id();s.plans.push({id:newId,name:name.trim(),specialisation:'',semesters:['2026W','2027S','2027W','2028S'],lockedSemesters:[],courses:[],notes:''});s.activePlan=newId;});}
   if(action==='open-plan')return save(s=>{s.activePlan=cid;});
   if(action==='duplicate-plan'){const x=state.plans.find(p=>p.id===cid);if(!x)return;const name=prompt(tr('Name der Kopie','Copy name'),`${x.name} Copy`);if(!name)return;return save(s=>{const n=structuredClone(x);n.id=id();n.name=name;s.plans.push(n);s.activePlan=n.id;});}
@@ -807,7 +832,7 @@ function exchangeForm(kind){
     ${data?`<div id="exchange-preview"><h3>${escape(data.name||data.kind)} · ${data.courses.length} ${tr('Einträge','entries')}</h3><p>${mapped.filter(x=>x.matches.length===1).length} ${tr('eindeutig zugeordnet','unambiguously matched')} · ${mapped.filter(x=>x.matches.length!==1).length} ${tr('Alternativen / nicht zugeordnet','alternatives / unmatched')}</p><div class="table-wrap"><table><thead><tr><th>${tr('Modul','Course')}</th><th>${tr('Semester','Semester')}</th><th>${tr('Details','Details')}</th><th>${tr('Zuordnung','Match')}</th></tr></thead><tbody>${mapped.map(x=>`<tr><td>${escape(x.row.title||x.row.number)}<div class="tiny">${escape(x.row.number||'')}</div></td><td>${escape(x.row.semester||'—')}</td><td>${privateImport?(x.row.gradingMode==='pass-fail'?'Pass / Fail · '+outcomeLabel(x.row.outcome):`${x.row.mean??x.row.grade??'—'} · σ ${x.row.stddev??'—'} · n ${x.row.sampleSize??'—'} · ${tr('Bestanden','Passed')}: ${x.row.passRate==null?'—':x.row.passRate+'%'}`):escape(x.row.confidence)}</td><td>${x.matches.length===1?'✓':tr('Alternative / ohne Zuordnung','Alternative / unmatched')}</td></tr>`).join('')}</tbody></table></div>${data.kind==='masterplan-statistics'?statisticsConflictEditor(data,courses,'import'):''}${button(tr('Geprüften Import übernehmen','Apply validated import'),'exchange-apply','','button')}</div>`:''}
     </div>${promptPanel(privateImport?'statistics':'preparation')}`;
 }
-function studyTools(){return `<div class="card spaced" id="study-tools"><h2>${tr('Studienplan exportieren & Vorbereitung prüfen','Export study plan & review preparation')}</h2><label>${tr('Studienplan','Study plan')}<select id="export-plan">${allPlans().map(p=>`<option value="${attrs(p.id)}" ${p.id===state.activePlan?'selected':''}>${escape(p.name)}</option>`).join('')}</select></label><label class="check-row"><input type="checkbox" id="export-notes">${tr('Persönliche Notizen in den Vorbereitungsexport aufnehmen','Include personal notes in preparation export')}</label><div class="actions">${button('JSON','export-study-json')}${button('CSV','export-study-csv')}${button(tr('Vorbereitungsexport mit Kursinformationen','Preparation export with course information'),'export-preparation')}</div></div>${studyPlanTools()}${exchangeForm('preparation')}`;}
+function studyTools(){return `<div class="card spaced" id="study-tools"><h2>${tr('Studienplan exportieren & Vorbereitung prüfen','Export study plan & review preparation')}</h2><label>${tr('Studienplan','Study plan')}<select id="export-plan">${allPlans().map(p=>`<option value="${attrs(p.id)}" ${p.id===state.activePlan?'selected':''}>${escape(p.name)}</option>`).join('')}</select></label><label class="check-row"><input type="checkbox" id="export-notes">${tr('Persönliche Notizen in den Vorbereitungsexport aufnehmen','Include personal notes in preparation export')}</label><div class="actions">${button(tr('Studienplan-JSON','Study plan JSON'),'export-study-json')}${button('CSV','export-study-csv')}${button(tr('Vorbereitungsexport mit Kursinformationen','Preparation export with course information'),'export-preparation')}</div></div>${studyPlanTools()}${exchangeForm('preparation')}`;}
 function statisticsTools(){
   const datasets=gradesCache.statistics||[];
   return `${exchangeForm('statistics')}${datasets.length?`<div class="card spaced"><h2>${tr('Szenario aus Prüfungsstatistiken','Scenario from exam statistics')}</h2><form id="statistics-scenario-form">
@@ -934,7 +959,12 @@ addEventListener('submit',async event=>{
     event.preventDefault();try{exchangeSource=new FormData(form).get('json')?.toString()||'';const data=MasterPlanExchange.parse(exchangeSource),kind=form.dataset.kind;
       if(kind==='statistics'&&!['masterplan-statistics','masterplan-grade-scenario'].includes(data.kind)||kind==='preparation'&&data.kind!=='masterplan-preparation')throw Error(tr('Falscher Importtyp.','Incorrect import type.'));
       exchangeMode=kind;exchangeDraft={kind,data,planId:formVal(form,'plan'),useActual:formVal(form,'useActual')};render();$('#exchange-preview')?.scrollIntoView({block:'center'});
-    }catch(e){notify(e.message);}
+    }catch(e){
+      notify(e.message);
+      if(e.code==='STUDY_PLAN'&&!$('#exchange-panel [data-action="preview-study-plan"]')){
+        form.insertAdjacentHTML('afterend',button(tr('Studienplan-Import öffnen','Preview in study plan importer'),'preview-study-plan','','button'));
+      }
+    }
   }
   if(form.id==='statistics-scenario-form'){
     event.preventDefault();try{const dataset=gradesCache.statistics.find(d=>d.id===formVal(form,'dataset')),choice=formVal(form,'useActual');if(!['yes','no'].includes(choice))throw Error(tr('Bitte Notenübernahme wählen.','Choose actual-grade inheritance.'));createStatisticalScenario(dataset,formVal(form,'plan'),choice==='yes',Number(formVal(form,'factor')),formVal(form,'name'),privateNumber(formVal(form,'fallbackGrade')));render();}catch(e){notify(e.message);}
@@ -948,8 +978,8 @@ addEventListener('submit',async event=>{
 });
 addEventListener('change',async event=>{
   const e=event.target;
-  if(e.id==='exchange-file'&&e.files?.[0]){try{if(e.files[0].size>2_000_000)throw Error('JSON too large');const value=await e.files[0].text();e.form.elements.namedItem('json').value=value;exchangeMode=e.form.dataset.kind;exchangeSource=value;exchangeDraft=null;$('#exchange-preview')?.remove();}catch(err){notify(err.message);}}
-  if(e.form?.id==='exchange-form'&&e.name==='plan'){exchangeDraft=null;$('#exchange-preview')?.remove();}
+  if(e.id==='exchange-file'&&e.files?.[0]){try{if(e.files[0].size>2_000_000)throw Error('JSON too large');const value=await e.files[0].text();e.form.elements.namedItem('json').value=value;exchangeMode=e.form.dataset.kind;exchangeSource=value;exchangeDraft=null;$('#exchange-preview')?.remove();$('[data-action="preview-study-plan"]')?.remove();}catch(err){notify(err.message);}}
+  if(e.form?.id==='exchange-form'&&e.name==='plan'){exchangeDraft=null;$('#exchange-preview')?.remove();$('[data-action="preview-study-plan"]')?.remove();}
 });
 function statisticsAdjustment(s){
   const entries=Object.entries(s.entries).filter(([,e])=>e.statistics);if(!entries.length)return '';
@@ -960,7 +990,7 @@ function statisticsAdjustment(s){
 }
 
 // Editing imported text invalidates its old preview, so Apply always uses reviewed JSON.
-addEventListener('input',event=>{const e=event.target;if(e.form?.id==='exchange-form'&&e.name==='json'){exchangeMode=e.form.dataset.kind;exchangeSource=e.value;exchangeDraft=null;$('#exchange-preview')?.remove();}});
+addEventListener('input',event=>{const e=event.target;if(e.form?.id==='exchange-form'&&e.name==='json'){exchangeMode=e.form.dataset.kind;exchangeSource=e.value;exchangeDraft=null;$('#exchange-preview')?.remove();$('[data-action="preview-study-plan"]')?.remove();}});
 
 function requireStatisticsChoices(data,courses){
   if(MasterPlanExchange.statisticsConflicts(data,courses).unresolved)throw Error(tr('Bitte bei jedem Statistikkonflikt einen Eintrag auswählen. Alle Quelldaten bleiben erhalten.','Choose an entry for every statistics conflict. All source records are retained.'));

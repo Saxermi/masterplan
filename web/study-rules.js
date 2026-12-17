@@ -26,7 +26,7 @@
   function allCourses(plan,history=[]) {
     // History records achievement; the plan controls its category and approval.
     const result=(plan.courses||[]).map(c=>({...c}));
-    for(const record of history) {
+    for(const record of plan.frozenHistory===true?[]:history) {
       const matches=result.filter(c=>identity(c)===identity(record));
       if(matches.length)matches.forEach(c=>{c.status='completed';if(record.usedForBSc)c.usedForBSc=true;});
       else result.push({...record,status:'completed',locked:true});
