@@ -14,3 +14,61 @@ test('impossible imported dates are rejected during preview',()=>{const p={id:'p
 test('illustrative grade files validate and do not pretend to be exam statistics',()=>{for(const f of ['ods-main','ods-alternative','ods-alternative-2']){const d=X.parse(fs.readFileSync('docs/examples/ods-scenarios/'+f+'-grade-assumptions.json','utf8'));assert.equal(d.kind,'masterplan-grade-scenario');assert.equal(d.courses.filter(c=>c.outcome==='pass').length,4);assert.ok(d.courses.every(c=>c.mean===undefined&&c.stddev===undefined));}});
 test('legacy recorded numeric seminar marks remain numeric until explicitly reclassified',()=>{const p={...c('S'),role:'specialisation',subtype:'seminar'};delete p.gradingMode;const scenario=s();scenario.useActual=true;const real={...G.baseEntry(p),parts:[{name:'Exam',weight:100,value:5}]};delete real.gradingMode;assert.equal(R.gradingMode(real),'numeric');const e=G.scenarioEntry(p,scenario,[real]);assert.equal(e.gradingMode,'numeric');assert.equal(G.forecast(e).projected,5);assert.equal(e.assumptionSource,'actual');});
 test('partial legacy numeric seminar results still use numeric fallback targets',()=>{const p={...c('S'),role:'specialisation',subtype:'seminar'};delete p.gradingMode;const scenario=s();scenario.useActual=true;const real={...G.baseEntry(p),parts:[{name:'Mid',weight:20,value:5},{name:'Final',weight:80,value:null}]};delete real.gradingMode;const e=G.scenarioEntry(p,scenario,[real]);assert.equal(e.gradingMode,'numeric');assert.equal(G.forecast(e).projected,5);assert.equal(e.assumptionSource,'fallback');});
+
+test('only locked completions repair missing terms in old single and bulk v1 files',()=>{
+  const history={...c('H'),semester:'2025W',status:'completed',locked:true};
+  const plan={name:'Test',semesters:['2026W'],lockedSemesters:[],courses:[c()]};
+  const courses=R.allCourses(plan,[history]);
+  const single=X.planExport(plan,courses),bulk=X.studyPlansExport([plan],()=>courses);
+  assert.deepEqual(plan.semesters,['2026W']);
+  for(const doc of [single,bulk]){
+    const meta=doc.plan||doc.plans[0];
+    assert.deepEqual(meta.semesters,['2025W','2026W']);
+    meta.semesters=['2026W'];
+    assert.deepEqual(X.studyPlansParse(JSON.stringify(doc))[0].semesters,['2025W','2026W']);
+    const row=(doc.courses||meta.courses)[0];
+    row.locked=false;
+    assert.throws(()=>X.studyPlansParse(JSON.stringify(doc)),/Invalid study-plan course/);
+    row.locked=true;
+    row.status='planned';
+    assert.throws(()=>X.studyPlansParse(JSON.stringify(doc)),/Invalid study-plan course/);
+  }
+});
+
+test('wrong destination, broken syntax, unsupported versions and unrelated JSON differ',()=>{
+  for(const parse of [X.parse,X.studyPlansParse]){
+    assert.throws(()=>parse('{'),/Malformed JSON/);
+    assert.throws(()=>parse('{"schemaVersion":2}'),/unsupported schema version/);
+    assert.throws(()=>parse('null'),/schema version/);
+  }
+  for(const kind of ['masterplan-study-plan','masterplan-study-plans']){
+    assert.throws(()=>X.parse(JSON.stringify({kind,schemaVersion:1})),{code:'STUDY_PLAN'});
+  }
+  assert.throws(()=>X.studyPlansParse('{"schemaVersion":1,"kind":"other"}'),/Expected study-plan/);
+});
+
+test('snapshot isolates allocations, history and nested values without copying grades',()=>{
+  const row={...c(),events:[{day:0,start:'10:00',end:'11:00'}],offerings:{'2026W':42},grade:5};
+  const actualPlan={id:'actual',name:'Actual',semesters:['2026W'],lockedSemesters:[],courses:[row]};
+  const history=[{...c('H'),semester:'2025W',status:'completed'}];
+  let n=0;
+  const state={actualPlan,history,plans:[]};
+  const next=X.copyActual(state,'Snapshot',R.allCourses(actualPlan,history),()=>String(++n));
+  const snapshot=next.plans[0],copy=snapshot.courses[0];
+  assert.notEqual(copy.id,row.id);
+  assert.equal(copy.grade,undefined);
+  copy.events[0].day=2;
+  copy.offerings['2026W']=43;
+  assert.equal(next.actualPlan.courses[0].events[0].day,0);
+  assert.equal(next.actualPlan.courses[0].offerings['2026W'],42);
+  assert.equal(row.events[0].day,0);
+  assert.deepEqual(snapshot.semesters,['2025W','2026W']);
+  const later=[...history,{...c(),status:'completed'},c('NEW')];
+  const [restored]=X.studyPlansParse(JSON.stringify(X.planExport(snapshot,snapshot.courses)));
+  assert.equal(R.allCourses(actualPlan,later).length,3);
+  for(const plan of [snapshot,restored]){
+    assert.equal(R.allCourses(plan,later).length,2);
+    assert.equal(R.allCourses(plan,later).find(x=>x.number==='A').status,'planned');
+    assert.equal(G.scenarioCourses(plan,later).length,2);
+  }
+});
