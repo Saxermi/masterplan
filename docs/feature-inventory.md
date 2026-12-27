@@ -32,7 +32,7 @@ local application on this branch; it does not imply official ETH academic recogn
 ## Priority gaps
 
 1. **Personal academic profile and recognition:** regulation applicability, Bachelor background,
-   prior credit consumption, approved specialisation fields and major/minor rules, individual admission
+   prior credit consumption, individual recognition and exceptions beyond the recorded Bachelor background and major/minor distribution, individual admission
    conditions and exemptions. These are needed before claiming an official graduation audit.
 2. **Transcript selection:** a separate selection of degree-credit courses and supplementary achievements.
    Planning must continue to allow more than 130 ECTS; the existing warning never invalidates a plan.

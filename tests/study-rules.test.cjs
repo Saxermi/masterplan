@@ -14,7 +14,7 @@ function fixture(status='planned') {
     course('project',8),course('sip',2),course('thesis',30),course('scientific',0,{status:'completed'})
   ].map(c=>({...c,status:c.role==='scientific'?'completed':status}))};
 }
-const audit=(p,history=[],config=rules,bsc=false)=>R.audit(p,history,config,bsc);
+const audit=(p,history=[],config=rules,bsc=false)=>R.audit(p,history,config,bsc,{bachelorBackground:'other'});
 const row=(a,key)=>a.rows.find(r=>r.key===key);
 const codes=a=>a.issues.map(i=>i.code);
 
@@ -52,6 +52,56 @@ for(const [lectures,seminars] of [[3,1],[4,0],[5,0],[3,2],[5,1],[4,2],[0,5]])
 test('correct specialisation count still needs eighteen credits',()=>{
   const p=fixture();p.courses.filter(c=>c.role==='specialisation').forEach(c=>c.ects=3);
   assert.equal(row(audit(p),'spec').potential,false);
+});
+test('known field conflicts invalidate both the requirement row and the overall audit',()=>{
+  const p=fixture('completed'),spec=p.courses.filter(c=>c.role==='specialisation');
+  spec[3].specialisation='Fluid Dynamics';
+  for(const profile of [{},{bachelorBackground:'other'},{bachelorBackground:'eth-cse',bachelorSpecialisation:'Physics'}]){
+    const a=R.audit(p,[],rules,false,profile);
+    assert.equal(a.plannedValid,false);assert.equal(a.completedValid,false);
+    assert.equal(row(a,'spec').potential,false);assert.equal(row(a,'spec').done,false);
+    assert.equal(a.issues.find(i=>i.code==='field-conflict').severity,'error');
+    assert.equal(row(a,'total').completed,120);
+  }
+});
+test('ETH CSE Bachelor major/minor option requires two lectures plus seminar in the old field and two other lectures',()=>{
+  const p=fixture('completed'),spec=p.courses.filter(c=>c.role==='specialisation');
+  spec[2].specialisation=spec[3].specialisation='Astrophysics';
+  const profiles=[{bachelorBackground:'other'},{bachelorBackground:'eth-cse',bachelorSpecialisation:'Physics'},{bachelorBackground:'eth-cse',bachelorSpecialisation:'Chemistry'},{}];
+  assert.deepEqual(profiles.map(profile=>R.audit(p,[],rules,false,profile).completedValid),[false,true,false,true]);
+  assert.ok(codes(R.audit(p,[],rules,false,{})).includes('field-review'));
+  spec[4].specialisation='Astrophysics';
+  assert.equal(R.audit(p,[],rules,false,profiles[1]).plannedValid,false);
+});
+test('ETH CSE Bachelor can choose a new single major but not repeat the same major',()=>{
+  const p=fixture('completed');
+  assert.equal(R.audit(p,[],rules,false,{bachelorBackground:'eth-cse',bachelorSpecialisation:'Chemistry'}).completedValid,true);
+  assert.equal(R.audit(p,[],rules,false,{bachelorBackground:'eth-cse',bachelorSpecialisation:'Physics'}).completedValid,false);
+  assert.ok(codes(R.audit(p,[],rules,false,{bachelorBackground:'eth-cse'})).includes('field-review'));
+  assert.ok(codes(R.audit(p,[],rules,false,{})).includes('field-review'));
+});
+test('unknown fields remain warnings, while known conflicts still invalidate the plan',()=>{
+  const p=fixture('completed'),spec=p.courses.filter(c=>c.role==='specialisation'),profile={bachelorBackground:'other'};
+  spec[0].specialisation='  pHYSICS ';spec[1].specialisation='';spec[2].specialisation='Pending recognition';
+  let a=R.audit(p,[],rules,false,profile);
+  assert.equal(a.completedValid,true);assert.ok(codes(a).includes('field-unverified'));
+  spec[3].specialisation='Fluid Dynamics';a=R.audit(p,[],rules,false,profile);
+  assert.equal(a.completedValid,false);assert.ok(codes(a).includes('field-conflict'));
+});
+test('Astrophysics is not a single major; other fields can count as electives',()=>{
+  const p=fixture('completed'),spec=p.courses.filter(c=>c.role==='specialisation'),profile={bachelorBackground:'other'};
+  spec.forEach(c=>c.specialisation='Astrophysics');
+  assert.equal(R.audit(p,[],rules,false,profile).plannedValid,false);
+  spec.forEach(c=>c.specialisation='Physics');
+  p.courses.push(course('elective',4,{specialisation:'Astrophysics',status:'completed'}),course('specialisation',5,{specialisation:'Fluid Dynamics',status:'interested'}));
+  assert.equal(R.audit(p,[],rules,false,profile).completedValid,true);
+});
+test('planned and completed field checks use their own credit allocations',()=>{
+  const p=fixture('completed'),spec=p.courses.filter(c=>c.role==='specialisation');
+  p.courses.push(course('specialisation',4,{specialisation:'Fluid Dynamics',subtype:'lecture'}));
+  const a=R.audit(p,[],rules,false,{bachelorBackground:'other'});
+  assert.equal(a.plannedValid,false);assert.equal(a.completedValid,true);
+  assert.equal(row(a,'spec').potential,false);assert.equal(row(a,'spec').done,true);
 });
 test('one large elective does not satisfy the two-course minimum',()=>{
   const p=fixture();p.courses=p.courses.filter(c=>c.role!=='elective');p.courses.push(course('elective',40));

@@ -144,6 +144,8 @@ def initial_state():
         "actualPlan": default_actual(),
         "interests": [],
         "scientificWorksBSc": False,
+        "bachelorBackground": "unknown",
+        "bachelorSpecialisation": "",
         "selectedSpecialisations": ["Physics", "Fluid Dynamics"],
         "history": [],
         "plans": [
@@ -265,6 +267,10 @@ def valid_state(x):
     if _private_grade_keys(x) or x.get('language') not in ('de', 'en') or x.get('theme') not in ('light', 'dark'):
         return False
     if type(x.get('scientificWorksBSc')) is not bool:
+        return False
+    if x.get('bachelorBackground', 'unknown') not in ('unknown', 'other', 'eth-cse'):
+        return False
+    if x.get('bachelorSpecialisation', '') not in ('', *SPECIALISATIONS):
         return False
     for key, maximum in [('plans', 100), ('history', 500), ('interests', 500), ('selectedSpecialisations', len(SPECIALISATIONS))]:
         if not isinstance(x.get(key), list) or len(x[key]) > maximum:

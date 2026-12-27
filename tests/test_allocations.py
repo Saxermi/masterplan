@@ -107,6 +107,18 @@ class TestAllocationStorage(unittest.TestCase):
                 with self.subTest(key=key,value=value):
                     s=document();s[key]=value;self.assertFalse(valid_state(s))
 
+    def test_bachelor_background_accepts_old_states_and_rejects_invalid_values(self):
+        s=document()
+        s.pop('bachelorBackground',None);s.pop('bachelorSpecialisation',None)
+        self.assertTrue(valid_state(s))
+        for key,values in {'bachelorBackground':['invalid',True,None,[]],
+                           'bachelorSpecialisation':['invalid',None,{}]}.items():
+            for value in values:
+                invalid=copy.deepcopy(s);invalid[key]=value
+                self.assertFalse(valid_state(invalid))
+        s.update(bachelorBackground='eth-cse',bachelorSpecialisation='Physics')
+        self.assertTrue(valid_state(s))
+
     def test_grades_cannot_leak_through_nested_imports(self):
         for key in ['grade','gradeValue','noteValue']:
             s=document();s['actualPlan']['courses'][0]['events']=[{'day':0,'start':'08:00','end':'10:00','metadata':{key:5.5}}]
