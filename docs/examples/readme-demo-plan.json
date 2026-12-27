@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "kind": "masterplan-study-plan",
+  "plan": {
+    "id": "bc3b6aff-41b1-488b-8f03-1f5e36ba98d4",
+    "name": "Alternative spring (demo)",
+    "specialisation": "",
+    "semesters": [
+      "2026W",
+      "2027S",
+      "2027W",
+      "2028S"
+    ],
+    "lockedSemesters": [],
+    "frozenHistory": true
+  },
+  "courses": [
+    {
+      "id": "6b56155e-b9c4-445c-b9a7-30755fb7bb60",
+      "number": "DEMO-000",
+      "title": "Applied mathematics (demo)",
+      "semester": "2026W",
+      "ects": 6,
+      "role": "core",
+      "status": "completed",
+      "events": [],
+      "locked": true,
+      "category": "core",
+      "subtype": null,
+      "sourceSemester": null,
+      "historical": false,
+      "vvzUrl": "https://www.vvz.ethz.ch/Vorlesungsverzeichnis/sucheLehrangebot.view?lerneinheitscode=DEMO-000&semkez=2026W&lang=en"
+    },
+    {
+      "id": "5f3c6dee-8d6d-4c0b-adbc-c5970718943f",
+      "number": "DEMO-001",
+      "title": "Numerical modelling (demo)",
+      "semester": "2026W",
+      "ects": 6,
+      "role": "core",
+      "status": "planned",
+      "events": [
+        {
+          "day": 0,
+          "start": "09:15",
+          "end": "11:00",
+          "building": "HG",
+          "floor": "E",
+          "room": "33.1",
+          "source": "manual"
+        }
+      ],
+      "category": "core",
+      "subtype": null,
+      "sourceSemester": null,
+      "historical": false,
+      "vvzUrl": "https://www.vvz.ethz.ch/Vorlesungsverzeichnis/sucheLehrangebot.view?lerneinheitscode=DEMO-001&semkez=2026W&lang=en"
+    },
+    {
+      "id": "f01a7866-36c3-45bf-aade-b54763ac9507",
+      "number": "DEMO-002",
+      "title": "Scientific programming (demo)",
+      "semester": "2026W",
+      "ects": 6,
+      "role": "elective",
+      "status": "planned",
+      "events": [
+        {
+          "day": 2,
+          "start": "13:15",
+          "end": "15:00",
+          "building": "ML",
+          "floor": "H",
+          "room": "48",
+          "source": "manual"
+        }
+      ],
+      "category": "elective",
+      "subtype": null,
+      "sourceSemester": null,
+      "historical": false,
+      "vvzUrl": "https://www.vvz.ethz.ch/Vorlesungsverzeichnis/sucheLehrangebot.view?lerneinheitscode=DEMO-002&semkez=2026W&lang=en"
+    },
+    {
+      "id": "f8f7c7aa-1aa9-44e8-b07b-395ddb83fdc7",
+      "number": "401-0000-00L",
+      "title": "CSE Calculation",
+      "semester": "2027S",
+      "ects": 6,
+      "role": "elective",
+      "status": "planned",
+      "unitId": 111,
+      "sourceSemester": "2026W",
+      "events": [],
+      "locked": false,
+      "creditApproved": null,
+      "proxy": true,
+      "reviewAvailable": true,
+      "category": "elective",
+      "subtype": null,
+      "historical": true,
+      "vvzUrl": "https://www.vvz.ethz.ch/Vorlesungsverzeichnis/lerneinheit.view?lerneinheitId=111&semkez=2026W&lang=en"
+    },
+    {
+      "id": "84409be9-7a97-416b-841b-430d36224c61",
+      "number": "DEMO-003",
+      "title": "Computational physics (demo)",
+      "semester": "2027W",
+      "ects": 6,
+      "role": "specialisation",
+      "subtype": "lecture",
+      "status": "planned",
+      "unitId": null,
+      "sourceSemester": null,
+      "events": [],
+      "specialisation": "Physics",
+      "proxy": false,
+      "category": "specialisation",
+      "historical": false,
+      "vvzUrl": "https://www.vvz.ethz.ch/Vorlesungsverzeichnis/sucheLehrangebot.view?lerneinheitscode=DEMO-003&semkez=2027W&lang=en"
+    }
+  ]
+}
