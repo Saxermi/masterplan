@@ -18,6 +18,7 @@ provisional rules and does not verify the applicability of personal regulations.
   requirements remain visible and prevent a claim that the recorded requirements are all complete.
 - Exactly two courses occupy the core requirement. Exactly four lectures and one seminar occupy
   the specialisation requirement. Surplus courses can be reassigned to eligible electives/attend-only.
+- Section 3.5: other Bachelor graduates need a single major; ETH RW/CSE graduates can choose a different single major or two lectures and a seminar in the Bachelor field plus two lectures in a distinct minor. Astrophysics is minor-only. Incompatible known field assignments invalidate the relevant planned/completed requirement; unknown fields and unresolved personal eligibility remain review warnings.
 - Case Studies entries must each have three credits; a term project has eight; a thesis has thirty.
   Additional term projects belong in electives rather than inflating the term-project category.
 - The manual course editor can now record seminar/lecture, field and Bachelor credit use.
@@ -71,8 +72,7 @@ CI runs both Python/JavaScript suites and the synthetic browser suites without e
 
 ## Practical limits
 
-Course counts and ECTS do not prove official course eligibility. Major/minor rules and recognition
-require personal background and approved memberships that the app does not yet fully model.
+Course counts and ECTS do not prove official course eligibility. The recorded Bachelor background and known fields are checked against the major/minor distribution, but approved course memberships, individual exceptions and personal regulation applicability still require confirmation.
 Plans passing these numeric checks remain provisional. The 130-ECTS warning is informational and
 never blocks a plan, grade selection, saving or adding courses.
 

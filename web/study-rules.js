@@ -51,7 +51,26 @@
     return [...grouped.values()];
   }
 
-  function audit(plan,history=[],rules={},scientificWorksBSc=false) {
+  // ETH MSc CSE Guidelines (7 October 2026), section 3.5:
+  // majors require four lectures and one seminar; Astrophysics is minor-only.
+  const fields=['Astrophysics','Biology','Chemistry','Computational Finance','Electromagnetics','Fluid Dynamics','Geophysics','Physics','Physics of the Atmosphere','Robotics','Systems and Control'];
+  const majorFields=fields.filter(f=>f!=='Astrophysics');
+  const fieldName=value=>fields.find(f=>f.toLowerCase()===String(value||'').trim().replace(/\s+/g,' ').toLowerCase());
+  function fieldCheck(selected,profile={}) {
+    const background=profile.bachelorBackground||'unknown',bsc=fieldName(profile.bachelorSpecialisation);
+    const known=selected.map(c=>({field:fieldName(c.specialisation),seminar:specialisationSubtype(c)==='seminar'}));
+    const specified=known.filter(c=>c.field);
+    const matches=(major,minor)=>specified.every(c=>c.seminar?c.field===major:c.field===major||c.field===minor)&&
+      specified.filter(c=>!c.seminar&&c.field===major).length<=(minor?2:4)&&
+      (!minor||specified.filter(c=>!c.seminar&&c.field===minor).length<=2);
+    const single=majorFields.some(major=>(background!=='eth-cse'||!bsc||major!==bsc)&&matches(major,null));
+    const split=background!=='other'&&majorFields.some(major=>(background!=='eth-cse'||!bsc||major===bsc)&&
+      fields.some(minor=>minor!==major&&matches(major,minor)));
+    return {ok:single||split,unverified:known.some(c=>!c.field),backgroundReview:
+      specified.length>0&&(background==='unknown'||background==='eth-cse'&&!bsc)};
+  }
+
+  function audit(plan,history=[],rules={},scientificWorksBSc=false,profile={}) {
     const courses=allCourses(plan,history), unique=uniqueCredits(courses);
     const issues=[];
     const issue=(code,key,message,severity='error',courseIds=[])=>issues.push({code,key,message,severity,courseIds});
@@ -107,6 +126,7 @@
         }
         if(rule.courseEcts!=null&&(selected.some(c=>Math.abs(c.ects-rule.courseEcts)>1e-8)||
           (key==='project'&&active.some(c=>invalidExtraProjects.has(c)))))reasons.push('courseEcts');
+        if(key==='spec'&&!fieldCheck(selected,profile).ok)reasons.push('field-conflict');
         if(key==='core')for(const exclusion of rules.coreExclusions||[{numbers:['252-0535-00L','263-5210-00L'],maxCoreCreditsCourses:1}]) {
           if(metrics.numbers.filter(n=>exclusion.numbers.includes(n)).length>(exclusion.maxCoreCreditsCourses??1))reasons.push('core-exclusion');
         }
@@ -117,19 +137,19 @@
         credits:`Insufficient credits in ${key}.`,minCourses:`Too few courses in ${key}.`,maxCourses:`Too many courses allocated to ${key}; move surplus courses to an eligible category or attend-only.`,
         minLectures:'Too few specialisation lectures.',maxLectures:'Only four lectures can be allocated to the specialisation requirement.',
         minSeminars:'A specialisation seminar is missing.',maxSeminars:'Only one seminar can be allocated to the specialisation requirement.',
-        courseEcts:`A course in ${key} has an unexpected credit value.`, 'core-exclusion':'AML and PAI cannot both count as core courses.'
-      }[reason]);
+        courseEcts:`A course in ${key} has an unexpected credit value.`, 'field-conflict':'The recorded specialisation fields cannot satisfy the applicable ETH CSE major/minor distribution. Check the Bachelor background and move courses from other fields to eligible electives.', 'core-exclusion':'AML and PAI cannot both count as core courses.'
+      }[reason],'error',reason==='field-conflict'?planned.courseIds:[]);
       if(rule.warningEcts!=null&&planned.ects>rule.warningEcts+1e-8)
         issue('transcript-limit',key,`More than ${rule.warningEcts} ECTS are planned. Select the credits to include in the degree transcript; surplus study is allowed.`,'warning');
       return {key,target:rule.minEcts,planned:planned.ects,completed:completed.ects,courses:planned.count,
         potential:planned.ok,done:completed.ok,details:planned,completedDetails:completed,rule};
     });
-    const fields=new Set(courses.filter(c=>c.role==='specialisation'&&credited(c)&&c.specialisation).map(c=>c.specialisation));
-    if(fields.size>1)issue('field-review','spec','Courses span multiple specialisation fields; confirm the applicable major/minor rules for your Bachelor background.','warning');
+    const fieldStatus=fieldCheck(unique.filter(c=>c.role==='specialisation'),profile);
+    if(fieldStatus.ok&&fieldStatus.backgroundReview)issue('field-review','spec','Confirm your Bachelor background and, for ETH CSE graduates, the Bachelor specialisation to verify major/minor eligibility.','warning');
     const needs=courses.filter(c=>c.role==='requirement'&&c.status!=='interested');
     const admission={courses:needs,done:needs.filter(c=>c.status==='completed').length};
     if(admission.done<needs.length)issue('admission-open','admission','Personal admission requirements are still open.');
-    if(courses.some(c=>c.role==='specialisation'&&credited(c)&&!c.specialisation))
+    if(fieldStatus.unverified)
       issue('field-unverified','spec','Specialisation field eligibility still needs confirmation.','warning');
     const structural=issues.some(i=>['duplicate-credit','invalid-course','bachelor-reuse','admission-reuse'].includes(i.code));
     const plannedValid=rows.every(r=>r.potential)&&!structural&&admission.done===needs.length;

@@ -55,6 +55,26 @@ def main():
                     assert page.locator(f'[data-requirement="{key}"]').first.get_attribute('data-potential')==str(value).lower(),key
                 s=baseline();load(s)
                 for key in ['core','spec','elective','main','total','case','project','thesis','sip','scientific']:check(key,True)
+                # Mixed known fields cannot pass with an external Bachelor degree.
+                s=baseline();spec=[c for c in s['actualPlan']['courses'] if c['role']=='specialisation']
+                for c in s['actualPlan']['courses']:c['status']='completed'
+                spec[2]['specialisation']=spec[3]['specialisation']='Astrophysics'
+                load(s);check('spec',True)
+                assert page.locator('[data-audit-code="field-review"]').count()==1
+                page.locator('#bachelor-background').select_option('other')
+                page.wait_for_selector('[data-audit-code="field-conflict"]')
+                check('spec',False);check('total',True)
+                assert page.locator('[data-requirement="spec"]').first.get_attribute('data-done')=='false'
+                assert 'invalid allocations' in page.locator('#allocation-audit').inner_text()
+                page.reload();page.wait_for_selector('[data-nav="requirements"]');page.locator('[data-nav="requirements"]').click()
+                assert page.locator('#bachelor-background').input_value()=='other'
+                page.locator('#bachelor-background').select_option('eth-cse')
+                page.wait_for_selector('#bachelor-specialisation')
+                page.locator('#bachelor-specialisation').select_option('Physics')
+                page.wait_for_function("()=>document.querySelector('[data-requirement=spec]').dataset.done==='true'")
+                check('spec',True);assert page.locator('[data-audit-code="field-conflict"]').count()==0
+                page.locator('#bachelor-specialisation').select_option('Chemistry')
+                page.wait_for_selector('[data-audit-code="field-conflict"]');check('spec',False)
                 # User-requested combination: one core, too few specialisation lectures, many electives.
                 s=baseline();s['actualPlan']['courses']=[c for c in s['actualPlan']['courses'] if c['role'] not in ['core','specialisation']]
                 s['actualPlan']['courses'] += [course('core',18),course('specialisation',18,subtype='lecture'),*[course('elective',20) for _ in range(6)]]
