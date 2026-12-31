@@ -20,3 +20,8 @@ test('statistical targets cannot invent marks when actual components make them u
 test('grade ceiling makes an otherwise attainable target unreachable',()=>{const e={...entry(),gradeCeiling:4.5};assert.equal(G.forecast(e,5).reachable,false);});
 test('statistical target includes scenario bonus when actual bonus is unknown',()=>{const c={id:'c',title:'Physics',role:'core',ects:6,status:'planned'};const real={...entry(),courseId:'c',bonusKnown:false};const combined=G.simulationEntry(c,{...G.baseEntry(c),bonus:.25,statisticalGrade:4.5},[real],true);assert.ok(Math.abs(G.forecast(combined).projected-4.5)<1e-10);});
 test('malformed saved statistics library is rejected before UI use',()=>{assert.throws(()=>G.validateVault({entries:[],statistics:[{kind:'masterplan-statistics',schemaVersion:1,courses:[{number:{bad:true},mean:5}]}]}));});
+test('invalid persisted scenario assessment structure is rejected before rendering',()=>{
+  const vault=parts=>({entries:[],simulations:[{id:'s',name:'Scenario',planId:'actual',entries:{'id:c':{parts}}}]});
+  for(const parts of [{broken:true},[null],[{name:'Exam',weight:0}],[{name:'Exam',weight:100,estimate:7}]])assert.throws(()=>G.validateVault(vault(parts)),/Invalid simulation assessment/);
+  assert.doesNotThrow(()=>G.validateVault(vault([{name:'Exam',weight:100,estimate:4}])));
+});
