@@ -96,7 +96,12 @@
   function validateVault(value){
     if(!value||!Array.isArray(value.entries)||!value.entries.every(e=>e&&typeof e.name==='string'&&Array.isArray(e.parts)&&e.parts.every(p=>p&&typeof p.name==='string'&&numeric(p.weight)&&p.weight>0&&(p.value==null||mark(p.value))&&(p.estimate==null||mark(p.estimate)))))throw Error('Invalid grade vault');
     if(value.simulations!=null&&(!Array.isArray(value.simulations)||!value.simulations.every(s=>s&&typeof s.id==='string'&&typeof s.name==='string'&&typeof s.planId==='string'&&s.entries&&typeof s.entries==='object'&&!Array.isArray(s.entries))))throw Error('Invalid simulation data');
-    for(const s of value.simulations||[]){if(s.fallbackGrade!=null&&!mark(s.fallbackGrade))throw Error('Invalid fallback grade');for(const e of Object.values(s.entries)){if(e?.overrideGrade!=null&&!mark(e.overrideGrade)||e?.assumptionMode!=null&&!['manual','statistics'].includes(e.assumptionMode))throw Error('Invalid grade assumption');}}
+    for(const s of value.simulations||[]){if(s.fallbackGrade!=null&&!mark(s.fallbackGrade))throw Error('Invalid fallback grade');for(const e of Object.values(s.entries)){
+      // A legacy draft may omit parts; present assessment data must be safe
+      // for scenario composition and rendering, just like actual grades.
+      if(!e||typeof e!=='object'||Array.isArray(e)||e.parts!=null&&(!Array.isArray(e.parts)||!e.parts.every(p=>p&&typeof p.name==='string'&&numeric(p.weight)&&p.weight>0&&(p.value==null||mark(p.value))&&(p.estimate==null||mark(p.estimate)))))throw Error('Invalid simulation assessment');
+      if(e.overrideGrade!=null&&!mark(e.overrideGrade)||e.assumptionMode!=null&&!['manual','statistics'].includes(e.assumptionMode))throw Error('Invalid grade assumption');
+    }}
     for(const e of [...value.entries,...(value.simulations||[]).flatMap(s=>Object.values(s.entries))])if(e&&(e.gradingMode!=null&&!['numeric','pass-fail'].includes(e.gradingMode)||['outcome','assumedOutcome'].some(k=>e[k]!=null&&!['pending','pass','fail'].includes(e[k]))||e.sigmaPinned!=null&&typeof e.sigmaPinned!=='boolean'||e.sigmaFactor!=null&&(!numeric(e.sigmaFactor)||Math.abs(e.sigmaFactor)>10)))throw Error('Invalid assessment mode/outcome');
     if(value.activeSimulation!=null&&typeof value.activeSimulation!=='string')throw Error('Invalid selected scenario');
     if(value.statistics!=null){if(!Array.isArray(value.statistics)||value.statistics.length>100)throw Error('Invalid statistics library');const X=typeof module!=='undefined'&&module.exports?require('./exchange.js'):root.MasterPlanExchange;for(const d of value.statistics){if(d?.kind!=='masterplan-statistics')throw Error('Invalid statistics dataset');X.validate(d);}}
